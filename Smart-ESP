@@ -228,6 +228,10 @@ local function SetupCharacter(Character)
 end
 
 Players.PlayerAdded:Connect(function(Player)
+    Player:GetPropertyChangedSignal("Team"):Connect(function()
+        AddESP(Player.Character)
+    end)
+
     Player.CharacterAdded:Connect(function(Character)
         SetupCharacter(Character)
     end)
@@ -237,6 +241,10 @@ end)
 
 for _,Player in Players:GetPlayers() do
     if Player == me then continue end
+
+    Player:GetPropertyChangedSignal("Team"):Connect(function()
+        AddESP(Player.Character)
+    end)
 
     Player.CharacterAdded:Connect(function(Character)
         SetupCharacter(Character)
