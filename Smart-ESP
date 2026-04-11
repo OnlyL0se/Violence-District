@@ -22,7 +22,10 @@ local ESPConfig = {
         OutlineColor = Color3.fromRGB(255,125,0)
     },
     Iframes = {
-        FillColor = Color3.fromRGB(0,100,100),
+        OutlineColor = Color3.fromRGB(0,0,100)
+    },
+    Parry = {
+        FillColor = Color3.fromRGB(0,180,180),
         OutlineColor = Color3.fromRGB(0,0,255)
     },
     GeneratorRepaired = {
@@ -160,10 +163,14 @@ local function AddESP(Model, Class, Time)
     end
 
     if Class == "Survivors" then
-        if Model:GetAttribute("Iframes") then
+        if Model:GetAttribute("Parry") then
+            if CheckProp(ESP, ESPConfig.Parry) then return end
+
+            ApplyProp(ESP, ESPConfig.Parry, 0.1)
+        elseif Model:GetAttribute("Iframes") then
             if CheckProp(ESP, ESPConfig.Iframes) then return end
 
-            ApplyProp(ESP, ESPConfig.Iframes, Time)
+            ApplyProp(ESP, ESPConfig.Iframes, 0.1)
         elseif CheckBlood(Model) then
             if CheckProp(ESP, ESPConfig.Hurted) then return end
 
@@ -257,7 +264,8 @@ workspace.DescendantAdded:Connect(function(Instance)
     local Class = GetClass(Instance)
 
     if Class == "Generator" then
-        me:GetPropertyChangedSignal("Team"):Wait()
+        local Time = os.clock()
+        while os.clock() - Time < 5 and me.Team.Name == "Spectator" do task.wait() end
 
         local GenProgress; GenProgress = Instance.AttributeChanged:Connect(function()
             if Instance:GetAttribute("RepairProgress") == 100 then
