@@ -3,6 +3,10 @@ local TweenService = game:GetService("TweenService")
 local me = Players.LocalPlayer
 local meGui = me.PlayerGui
 
+local Connections = {}
+Connections.__index = Connections
+Connections._cons = {}
+
 local ESPConfig = {
     GLOBAL = {
         Name = "ESP",
@@ -31,29 +35,25 @@ local ESPConfig = {
     GeneratorRepaired = {
         FillTransparency = 1,
         OutlineTransparency = 1
-    },
-    HookLabel = {
-        Name = "CounterForKiller",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Visible = true,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Position = UDim2.new(0.91, 0, 0.18, 0),
-        Size = UDim2.new(0.509, 0, 0.51, 0)
-    },
-    HookImages = {
-        "rbxassetid://120434965879067",
-        "rbxassetid://81511619438196",
-        "rbxassetid://130571419892864"
     }
 }
 
-local function TableLen(Table)
-    local I = 0
-    for _ in Table do
-        I += 1
+function Connections.new(Name, Connect)
+    if Connections._cons[Name] then
+        Connections.stop(Name)
     end
-    return I
+    local self = setmetatable({Name = Name, Connect = Connect}, Connections)
+    Connections._cons[Name] = self
+    return self
+end
+
+function Connections.stop(Name)
+    local self = Connections._cons[Name]
+    if not self then return end
+
+    self.Connect:Disconnect()
+    self.Connect = nil
+    Connections._cons[Name] = nil
 end
 
 local function GetClass(Instance)
@@ -66,14 +66,11 @@ local function GetClass(Instance)
             return Team and Team.Name
         end
     elseif Instance:IsA("Player") then
-        return Instance.Team.Name
+        local Team = Instance.Team
+        return Team and Team.Name
     end
 
     return false
-end
-
-local function CheckAttribute(Value)
-    return (Value or Value == false) and true or false
 end
 
 local function TweenAnimation(ESP, PropName, PropValue, Time)
@@ -104,13 +101,12 @@ local function ApplyProp(Part, Props, Time)
 end
 
 local function CheckProp(Part, Props)
-    local I = 0
     for PropName, Value in Props do
-        if Part:GetAttribute(PropName) == Value then
-            I += 1
+        if Part[PropName] ~= Value then
+            return false
         end
     end
-    return I == TableLen(Props)
+    return true
 end
 
 local function CheckBlood(Character)
@@ -121,35 +117,11 @@ local function CheckBlood(Character)
     return Humanoid.Health ~= 100
 end
 
-local function AddHookLabel(Name, Count)
-    if Count == 0 then return end
-
-    local Frame = meGui.Slasher.Frame
-
-    for _,SurvivorFrame in Frame:GetChildren() do
-        if SurvivorFrame.TextLabel.Text == Name then
-            local Counter = SurvivorFrame.ImageLabel:FindFirstChild("CounterForKiller")
-
-            if not Counter then
-                Counter = Instance.new("ImageLabel")
-                Counter.Parent = SurvivorFrame.ImageLabel
-                Counter.Image = ESPConfig.HookImages[Count]
-
-                ApplyProp(Counter, ESPConfig.HookLabel)
-            else
-                Counter.Image = ESPConfig.HookImages[Count]
-            end
-
-            return
-        end
-    end
-end
-
 local function AddESP(Model, Class, Time)
-    local Class = Class and Class or GetClass(Model)
+    if not Model then return end
+    Class = Class or GetClass(Model)
 
-    if Class == "Spectator" or not Class then 
-        warn("Class == Spectator or nil")
+    if Class == "Spectator" or not Class then
         return
     end
 
@@ -165,42 +137,35 @@ local function AddESP(Model, Class, Time)
     if Class == "Survivors" then
         if Model:GetAttribute("Parry") then
             if CheckProp(ESP, ESPConfig.Parry) then return end
-
             ApplyProp(ESP, ESPConfig.Parry, 0.1)
         elseif Model:GetAttribute("Iframes") then
             if CheckProp(ESP, ESPConfig.Iframes) then return end
-
             ApplyProp(ESP, ESPConfig.Iframes, 0.1)
         elseif CheckBlood(Model) then
             if CheckProp(ESP, ESPConfig.Hurted) then return end
-
             ApplyProp(ESP, ESPConfig.Hurted, Time)
         else
             if CheckProp(ESP, ESPConfig[Class]) then return end
-
             ApplyProp(ESP, ESPConfig[Class], Time)
         end
     elseif Class == "Killer" then
         if CheckProp(ESP, ESPConfig[Class]) then return end
-
         ApplyProp(ESP, ESPConfig[Class], Time)
     elseif Class == "Generator" then
-        local Progress = Model:GetAttribute("RepairProgress")
+        local Progress = Model:GetAttribute("RepairProgress") or 0
 
         if not Model:GetAttribute("Removed") and GetClass(me) == "Killer" then
             local Highlight = Model:FindFirstChild("Highlight")
 
-            if Highlight then 
+            if Highlight then
                 Highlight:Destroy()
                 Model:SetAttribute("Removed", true)
             end
         end
 
-
         if Progress == 100 then
-            if CheckProp(ESP, ESPConfig[Class.."Repaired"]) then return end
-
-            ApplyProp(ESP, ESPConfig[Class.."Repaired"], Time)
+            if CheckProp(ESP, ESPConfig.GeneratorRepaired) then return end
+            ApplyProp(ESP, ESPConfig.GeneratorRepaired, Time)
         else
             ESP.FillTransparency = 1
             ESP.OutlineColor = Color3.fromRGB(255 - Progress*2.55, 255, 255 - Progress*2.55)
@@ -211,53 +176,80 @@ end
 local function SetupCharacter(Character)
     if not Character then return end
 
-    Character:GetAttributeChangedSignal("HookCount"):Connect(function()
-        if GetClass(me) == "Killer" then
-            AddHookLabel(Character.Name, Character:GetAttribute("HookCount"))
-        end
-    end)
-
-    Character.AttributeChanged:Connect(function()
+    local Connect = Character.AttributeChanged:Connect(function()
         AddESP(Character)
-    end)   
+    end)
     AddESP(Character)
+    Connections.new(Character.Name .. "_ESP", Connect)
 
     local Humanoid = Character:WaitForChild("Humanoid", 2)
     local Animator = Humanoid and Humanoid:WaitForChild("Animator", 2)
 
     if not Animator then return end
 
-    Animator.AnimationPlayed:Connect(function()
+    Connect = Animator.AnimationPlayed:Connect(function()
         if CheckBlood(Character) then
             AddESP(Character)
         end
     end)
+    Connections.new(Character.Name .. "_Blood", Connect)
 end
 
-Players.PlayerAdded:Connect(function(Player)
-    Player:GetPropertyChangedSignal("Team"):Connect(function()
+local function SetupPlayer(Player)
+    local Connect = Player:GetPropertyChangedSignal("Team"):Connect(function()
         AddESP(Player.Character)
     end)
+    Connections.new(Player.Name .. "_Team", Connect)
 
-    Player.CharacterAdded:Connect(function(Character)
+    Connect = Player.CharacterAdded:Connect(function(Character)
         SetupCharacter(Character)
     end)
+    Connections.new(Player.Name .. "_Character", Connect)
 
-    SetupCharacter(Player.Character or Player.CharacterAdded:Wait())
+    Connect = Player.CharacterRemoving:Connect(function(Character)
+        Connections.stop(Character.Name .. "_ESP")
+        Connections.stop(Character.Name .. "_Blood")
+    end)
+    Connections.new(Player.Name .. "_RemoveCharacter", Connect)
+
+    if Player.Character then
+        SetupCharacter(Player.Character)
+    end
+end
+
+Players.PlayerAdded:Connect(SetupPlayer)
+
+Players.PlayerRemoving:Connect(function(Player)
+    local ToRemove = {}
+    for Name in Connections._cons do
+        if Name:split("_")[1] == Player.Name then
+            table.insert(ToRemove, Name)
+        end
+    end
+    for _, Name in ToRemove do
+        Connections.stop(Name)
+    end
 end)
 
-for _,Player in Players:GetPlayers() do
-    if Player == me then continue end
+for _, Player in Players:GetPlayers() do
+    if Player ~= me then
+        SetupPlayer(Player)
+    end
+end
 
-    Player:GetPropertyChangedSignal("Team"):Connect(function()
-        AddESP(Player.Character)
+local function SetupGenerator(Instance, Class)
+    AddESP(Instance, Class)
+
+    local GenProgress
+    GenProgress = Instance.AttributeChanged:Connect(function()
+        if Instance:GetAttribute("RepairProgress") == 100 and GenProgress then
+            AddESP(Instance, Class)
+            GenProgress:Disconnect()
+            GenProgress = nil
+            return
+        end
+        AddESP(Instance, Class)
     end)
-
-    Player.CharacterAdded:Connect(function(Character)
-        SetupCharacter(Character)
-    end)
-
-    SetupCharacter(Player.Character or Player.CharacterAdded:Wait())
 end
 
 workspace.DescendantAdded:Connect(function(Instance)
@@ -265,38 +257,20 @@ workspace.DescendantAdded:Connect(function(Instance)
 
     if Class == "Generator" then
         local Time = os.clock()
-        while os.clock() - Time < 5 and me.Team.Name == "Spectator" do task.wait() end
-
-        local GenProgress; GenProgress = Instance.AttributeChanged:Connect(function()
-            if Instance:GetAttribute("RepairProgress") == 100 then
-                AddESP(Instance, Class)
-
-                GenProgress:Disconnect()
-                GenProgress = nil
-            end
-
-            AddESP(Instance, Class)
-        end)
-
-        AddESP(Instance, Class)
+        while os.clock() - Time < 5 and me.Team and me.Team.Name == "Spectator" do
+            task.wait()
+        end
+        SetupGenerator(Instance, Class)
     end
 end)
 
-for _,Instance in workspace.Map:GetDescendants() do
-    local Class = GetClass(Instance)
+local Map = workspace:FindFirstChild("Map")
+if Map then
+    for _, Instance in Map:GetDescendants() do
+        local Class = GetClass(Instance)
 
-    if Class == "Generator" then
-        local GenProgress; GenProgress = Instance.AttributeChanged:Connect(function()
-            if Instance:GetAttribute("RepairProgress") == 100 then
-                AddESP(Instance, Class)
-
-                GenProgress:Disconnect()
-                GenProgress = nil
-            end
-
-            AddESP(Instance, Class)
-        end)
-
-        AddESP(Instance, Class)
+        if Class == "Generator" then
+            SetupGenerator(Instance, Class)
+        end
     end
 end
